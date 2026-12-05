@@ -1,37 +1,51 @@
 /*
  * Dialga Alarm Clock
  * 
- * Link to instructions/report
+ * Dialga, the Legendary “Temporal Pokémon”, is brought to life 
+ * as an Arduino alarm clock project for the final project of 
+ * CTCH 223/CS 207 Fall 2026. This interactive device listens 
+ * to voice commands to announce the current time, flash lights, 
+ * play loud sounds, and set an alarm. Future developments 
+ * include better input/output components, a long battery 
+ * lifespan, and a more compact, sturdy, and detailed 3D-printed 
+ * shell.
+ * 
+ * Link to GitHub: https://github.com/quickMaffs44/DialgaAlarmClock
+ * Link to project report: https://docs.google.com/document/d/1tnzAT8I6uq-LHW1s2WU3Gg_OKRBVi6kmBh4C-jXGyNo/edit?usp=sharing
+ * Link to Youtube demonstration: https://youtu.be/OYMqXDp7OxQ?si=_2SLD-yJZfqo0PPg
  * 
  * Modified Nov 30, 2026 by Earl Labios
+ * Modified Dec 04, 2026 by Earl Labios
  */
 
 /*
  * =========== Dependencies =========== 
  */
 
-// LED strip library
+// “Adafruit NeoPixel” by Adafruit 
 #include <Adafruit_NeoPixel.h>
 
-// LCD libraries
-#include <Wire.h>
+// “LiquidCrystal I2C” by Frank de Brabander
 #include <LiquidCrystal_I2C.h>
 
-// DFRobot library
+// “WireData” by Brett Hagman
+#include <Wire.h>
+
+// “DFRobot_DF2301Q” by DFRobot
 #include "DFRobot_DF2301Q.h"
 
-// MP3 library
-#include "mp3tf16p.h"
-
-// RTC library
-#include "RTC.h"
-
-// Include NTP library
+// “NTPClient” by Fabrice Weingberg
 #include <NTPClient.h>
 
-// Wifi library for Arduino R4 Wifi
+// Built-in Wifi library for Arduino R4 Wifi
 #include <WiFiS3.h>
 #include <WiFiUdp.h>
+
+// Built-in RTC library for Arduino R4 Wifi
+#include "RTC.h"
+
+// MP3 header file
+#include "mp3tf16p.h"
 
 // Header file for sensitive data
 #include "arduino_secrets.h"
@@ -46,8 +60,11 @@ char pass[] = SECRET_PASS;
 int wifiStatus = WL_IDLE_STATUS;
 WiFiUDP Udp; // send and receive packets over UDP
 NTPClient timeClient(Udp);
+auto timeZoneOffsetHours = -6; // UPDATE TIMEZONE HERE (e.g. Saskatoon, SK is UTC-6:00, set to -6)
 
 // RTC vars
+// reference for the startTime object: (date, Month::MONTH, year, 24hour, min, sec, DayOfWeek::DAY, SaveLight::SAVING_TIME_ACTIVE)
+RTCTime customStartTime = RTCTime(30, Month::JUNE, 2023, 1, 14, 50, DayOfWeek::WEDNESDAY, SaveLight::SAVING_TIME_ACTIVE); 
 RTCTime startTime;
 RTCTime currentTime;
 RTCTime prevTime;
@@ -74,7 +91,7 @@ const unsigned long period = 1000;
 Adafruit_NeoPixel ledstrip = Adafruit_NeoPixel(NUM_LEDS, FLASH_PIN, NEO_GRB + NEO_KHZ800);
 
 // LCD display
-LiquidCrystal_I2C lcd(0x27, 16, 2);
+LiquidCrystal_I2C lcd(0x27, 16, 2); // 16 columns, 2 rows
 bool bLight;
 int currPage = 1;
 
@@ -82,7 +99,7 @@ int currPage = 1;
 #define MP3_RX 1 // MP3_RX receives signals from Arduino's TX pin 1 
 #define MP3_TX 0 // MP3_TX transmits signals into Arduino's RX pin 0 
 MP3Player mp3(MP3_TX, MP3_RX);
-int myVol = 20;
+int myVol = 22;
 
 // Define sound effect file numbers
 // Sound effects for numbers 1-15 is the same file number as itself
@@ -129,40 +146,6 @@ void setup() {
   bLight = false;
   lcd.home();
 
-  // Wifi connection setup start
-  connectToWiFiAttempt(); // will try to connect to WiFi for 5 seconds
-  RTC.begin();
-
-  // Choose between online or offline mode
-  if (wifiStatus == WL_CONNECTED) { // Online mode
-    Serial.println("\nStarting connection to server...");
-    timeClient.begin();
-    timeClient.update();
-
-    // Get the current date and time from an NTP server and convert
-    // it to UTC by passing the time zone offset in hours.
-    // You may change the time zone offset to your local one.
-    auto timeZoneOffsetHours = -6; // UPDATE TIMEZONE HERE (e.g. Regina, SK is UTC-6:00, set to -6)
-    auto unixTime = timeClient.getEpochTime() + (timeZoneOffsetHours * 3600);
-    Serial.print("Unix time = ");
-    Serial.println(unixTime);
-    RTCTime timeToSet = RTCTime(unixTime);
-    RTC.setTime(timeToSet);
-  
-    // Retrieve the date and time from the RTC and print them
-    RTC.getTime(currentTime); 
-    Serial.println("The RTC was just set to: " + String(currentTime));
-    
-  } else { // Offline mode
-    // reference for the startTime object:
-    //               (date, Month::MONTH, year, 24hour, min, sec, DayOfWeek::DAY, SaveLight::SAVING_TIME_ACTIVE)
-    startTime = RTCTime(30, Month::JUNE, 2023, 1, 14, 50, DayOfWeek::WEDNESDAY, SaveLight::SAVING_TIME_ACTIVE); 
-    
-    RTC.setTime(startTime); // set time as the startTime object
-    RTC.getTime(currentTime); 
-    Serial.println("The RTC was just set to: " + String(currentTime));
-  }
-
   // Init MP3
   mp3.initialize();
 
@@ -186,7 +169,36 @@ void setup() {
   // Enter state
   DFRobot.playByCMDID(23); // 23:Sleep, 1:Wake
 
-  // Reset LED
+  // Wifi connection setup start
+  connectToWiFiAttempt(); // will try to connect to WiFi for 5 seconds
+  RTC.begin();
+
+  // Choose between online or offline mode
+  if (wifiStatus == WL_CONNECTED) { // Online mode
+    Serial.println("\nStarting connection to server...");
+    timeClient.begin();
+    timeClient.update();
+
+    // Get the current date and time from an NTP server and convert
+    // it to UTC by passing the time zone offset in hours.
+    auto unixTime = timeClient.getEpochTime() + (timeZoneOffsetHours * 3600);
+    Serial.print("Unix time = ");
+    Serial.println(unixTime);
+    RTCTime timeToSet = RTCTime(unixTime);
+    RTC.setTime(timeToSet);
+  
+    // Retrieve the date and time from the RTC and print them
+    RTC.getTime(currentTime); 
+    Serial.println("The RTC was just set to: " + String(currentTime));
+    
+  } else { // Offline mode
+    startTime = customStartTime;
+    RTC.setTime(startTime); // set time as the startTime object
+    RTC.getTime(currentTime); 
+    Serial.println("The RTC was just set to: " + String(currentTime));
+  }
+
+  // Reset LED to indicate setup was successful
   setStripColor(0, 0, 0);
 }
 
@@ -204,15 +216,6 @@ void loop() {
       Serial.print("0");
     }
     Serial.println(String(currMin) + meridiem);
-  }
-  
-
-  // Get and display command ID
-  uint8_t CMDID = 0;
-  CMDID = DFRobot.getCMDID();
-  if(0 != CMDID) {
-    Serial.print("CMDID = ");
-    Serial.println(CMDID);
   }
 
   // Turn off the backlight after the duration of wakeTime
@@ -252,6 +255,13 @@ void loop() {
     playAlarmFunc();
   }
 
+  // Get and display command ID
+  uint8_t CMDID = 0;
+  CMDID = DFRobot.getCMDID();
+  if(0 != CMDID) {
+    Serial.print("CMDID = ");
+    Serial.println(CMDID);
+  }
   
   // Main Switch Statement
   /* Take actions based on command ID
@@ -326,6 +336,7 @@ void awaken() {
   lcd.backlight();
   bLight = true;
   bLightStartMillis = millis();
+  pageStartMillis = millis();
   currPage = 1;
 }
 
@@ -627,7 +638,7 @@ void playAlarmFunc() {
   
   delay(1000);
 
-  // Turn off lights
+  // Turn off lights, twice to make sure they're completely off
   setStripColor(0, 0, 0);
   setStripColor(0, 0, 0);
 
@@ -642,7 +653,7 @@ void alarmCallback() {
 }
 
 // # Process Unix Time
-// Converts Unix Time to hour:minute meridiem
+// Converts Unix Time to [hour:minute meridiem] format
 void processUnixTime() {
   // Get current time and set time vars
   meridiem = "AM";
@@ -684,6 +695,7 @@ void sayTime(int hour, int mins, String mer, int vol) {
   if (hour <= 12) {
     mp3.playTrackNumber(hour, vol, false);
   } else {
+    Serial.print("Hour out of bounds");
     return;
   }
   delay(1000);
@@ -705,29 +717,9 @@ void sayTime(int hour, int mins, String mer, int vol) {
 // # Say Minutes
 // Handles saying the minutes portion of the time
 void sayMins(int mins, int vol) {
-  if (mins == 10) { // special cases
+  if (mins >= 10 && mins <= 15) { // special cases 10-15
     mp3.playTrackNumber(mins, vol, false);
-    delay(1000);//delay(710);
-    return;
-  } else if (mins == 11) { 
-    mp3.playTrackNumber(mins, vol, false);
-    delay(1000);//delay(660);
-    return;
-  } else if (mins == 12) {
-    mp3.playTrackNumber(mins, vol, false);
-    delay(1000);//delay(660);
-    return;
-  } else if (mins == 13) {
-    mp3.playTrackNumber(mins, vol, false);
-    delay(1110);
-    return;
-  } else if (mins == 14) {
-    mp3.playTrackNumber(mins, vol, false);
-    delay(1110);
-    return;
-  } else if (mins == 15) {
-    mp3.playTrackNumber(mins, vol, false);
-    delay(1010);
+    delay(1100);
     return;
   } 
   
@@ -751,11 +743,12 @@ void sayMins(int mins, int vol) {
     // say "O"
     mp3.playTrackNumber(SPEECH_O, vol, false);
     delay(1000);//delay(310);
-  }
-
-  if (mins == 0) {
-    mp3.playTrackNumber(SPEECH_CLOCK, vol, false);
-    delay(1000);//delay(610);
+    
+    if (mins == 0) { // say "-clock"
+      mp3.playTrackNumber(SPEECH_CLOCK, vol, false);
+      delay(1000);//delay(610);
+      return;
+    }
   }
 
   if (mins % 10 != 0) {
@@ -848,13 +841,8 @@ void flashCannonLEDAnim() {
 // # Set Strip Color
 // Sets LED strip color with RGB values
 void setStripColor(int r, int g, int b) {
-  for (int i = 1; i < NUM_LEDS; i++) {
+  for (int i = 1; i < NUM_LEDS; i++) { // Note: i is initialized to 1 to exclude the fried LED pixel at index 0
     ledstrip.setPixelColor(i, ledstrip.Color(r, g, b));
   }
   ledstrip.show();
 }
-
-
-
-
-  
